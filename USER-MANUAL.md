@@ -84,6 +84,11 @@ included in the free GitHub account; a small circle uses a few hundred minutes a
 
 ## 3. The one minute where you will see GitHub
 
+**If GitHub says the app is not available for your account, skip to §3a and use a token.** The install screen offers
+both doors side by side, and the token one needs nobody's permission but yours: it does everything the sign-in does.
+This is worth knowing before you start, because the failure arrives as somebody else's page telling you no, with no
+way back into the product from there.
+
 Press **Start a circle**. Two things happen on somebody else's page, and then you are done with them.
 
 1. **You sign in to GitHub** — one button, one password, and then a screen from GitHub that asks *which of your
