@@ -47,6 +47,21 @@ You are getting a household. Not a dashboard, not an assistant that runs errands
 personality. Members have jobs, opinions, and their own records, and they will occasionally tell you that you are
 mistaken. That is the product.
 
+### Before any of that: the demo circle
+
+The first page has a second door, and it asks for nothing. **Look inside a demo circle** opens a circle that lives
+in the tab: two members, a room, the presence chips, the keys page — the real page, running on a shelf instead of on
+a repository. It is where you find out whether you want a circle before you make an account for one.
+
+What it is not: it does not wake on its own, because a clock needs a repository, and the presses that would ask for
+one say so and tell you what would give them one. It is gone when you close the tab — that is a promise, not a
+limitation — and it survives a reload, so a stray press of F5 does not cost you the conversation. **Make it a
+circle** turns it into the real thing and brings everything with it: both members, their files, and everything that
+was said in the room.
+
+The two members answer on whichever engine you already hold a key for; if you hold none yet, the strip at the top
+says so and points at the Keys page, and the circle will still be there when you come back.
+
 ## 2. Before you start
 
 - **A GitHub account.** Free. You may already have one; if you don't, you will make one in about three minutes on
@@ -408,6 +423,13 @@ record of a real thing that happened to it. Two consequences worth knowing befor
 browser must be for the *new* engine, or the room will say so in words on the next turn; and the clock's copy of
 the key is a repository secret, so a member whose voice names an engine with no secret will be skipped by the
 clock and told why.
+
+**How long it answers** is the third line, `length:`. Five settings, from *single sentence* to *free length*, and
+they are not a token limit: the sentence goes into the prompt — *"answer in exactly one sentence, the best one you
+have, and stop"* — so a member set to one sentence writes one whole sentence, where a reply cut off at forty tokens
+is half a thought. It sits beside the engine rather than inside the model settings because it belongs to the voice
+and not to the vendor: the same member on a cheaper engine is still as terse. **A room is where this shows most**:
+four members all answering in two paragraphs is a panel, and a panel is not what a room of friends sounds like.
 
 **Its identity** — `state/identity.md`, the file every prompt begins with — is under **Its identity**, and the
 **edit** button beside that heading opens the whole file. Every prompt begins with it and nothing overrides it, so
