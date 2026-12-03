@@ -57,9 +57,16 @@ AFTER_LAND = 1.4   # seconds of the bounce-up the picture is given before the ba
 # fall back to the contact. Set it to 0 and the toss disappears, which is how the test proves the toss is picture
 # and not physics — the serve's path, speed and landing point must not move when a ball is thrown up for it.
 TOSS_PEAK = 0.6    # ft above the contact point
-TOSS_RELEASE = 3.2 # ft above the court: where the non-hitting hand lets go of the ball
-TOSS_OUT = 0.7     # ft in front of the server's feet at the release, and TOSS_SIDE to the side of them
-TOSS_SIDE = 0.8
+# WHERE THE HAND LETS GO (2026-12-03). These were 3.2 / 0.7 / 0.8, and 3.2 is a hip: measured over the film's
+# 108 serves, the drawn left shoulder sits at 4.42ft at the release, so a ball leaving at 3.2 leaves a hand held
+# DOWN, and then rises 6.2ft to a peak 0.6ft above a contact at 8.8ft — twice the rise of a real toss, from a place
+# a ball is never thrown. A release at the top of the reach is what a serve is: the shoulder plus the arm's own
+# 1.777ft, which is 6.0ft above a court with the knees bent, and the offsets are cut to 0.34/0.76 (the measured
+# shoulder-to-ball offsets at the release, so the hand does not have to reach ACROSS to hold its own ball).
+# The strike does not move: the toss is picture, and `TOSS_PEAK` still puts the last sample on the contact.
+TOSS_RELEASE = 6.0 # ft above the court: where the non-hitting hand lets go of the ball
+TOSS_OUT = 0.34    # ft in front of the server's feet at the release, and TOSS_SIDE to the side of them
+TOSS_SIDE = 0.76
 
 
 def toss(contact, north: bool, release: float = None):
