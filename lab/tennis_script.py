@@ -61,10 +61,17 @@ TOSS_PEAK = 0.6    # ft above the contact point
 # 108 serves, the drawn left shoulder sits at 4.42ft at the release, so a ball leaving at 3.2 leaves a hand held
 # DOWN, and then rises 6.2ft to a peak 0.6ft above a contact at 8.8ft — twice the rise of a real toss, from a place
 # a ball is never thrown. A release at the top of the reach is what a serve is: the shoulder plus the arm's own
-# 1.777ft, which is 6.0ft above a court with the knees bent, and the offsets are cut to 0.34/0.76 (the measured
-# shoulder-to-ball offsets at the release, so the hand does not have to reach ACROSS to hold its own ball).
+# 1.777ft, and the offsets are cut to 0.34/0.76 (the measured shoulder-to-ball offsets at the release, so the hand
+# does not have to reach ACROSS to hold its own ball).
+# 5.75 AND NOT 6.0 is the same rule read off the arm instead of off a round number: the release is 1.17ft out from
+# the shoulder horizontally (it has to be — the contact is where the racquet is, not where the body is), so the
+# vertical part has only sqrt(1.777^2 - 1.17^2) = 1.34ft to spend, and 4.42 + 1.34 = 5.76ft. Measured, the release
+# went from a median 2.00ft from the drawn shoulder to 1.78ft against an arm of 1.777ft, and the hand's shortfall
+# beyond the ball's own rise from a median 0.03ft (p90 0.62) to 0.00 (p90 0.46). It is not a cure: on 25 of 65 serves
+# the release is still 2.5ft from the shoulder, because the release is placed relative to the CONTACT and the
+# shoulder is not — the next question, named in BACKLOG.md.
 # The strike does not move: the toss is picture, and `TOSS_PEAK` still puts the last sample on the contact.
-TOSS_RELEASE = 6.0 # ft above the court: where the non-hitting hand lets go of the ball
+TOSS_RELEASE = 5.75 # ft above the court: where the non-hitting hand lets go of the ball
 TOSS_OUT = 0.34    # ft in front of the server's feet at the release, and TOSS_SIDE to the side of them
 TOSS_SIDE = 0.76
 

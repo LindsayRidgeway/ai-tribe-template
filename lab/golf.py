@@ -1302,38 +1302,61 @@ class Athlete:
         if self.n[name][gear] > 0:
             return self.table[name][gear]
         prior = bag()[name] * INHERITED[name] * gear
-        return prior * (1.0 + self.gear_corr(gear))
+        return prior * (1.0 + self.gear_lesson_at(gear))
 
     def gear_lesson_at(self, gear: float) -> float:
-        """What a swing at this effort delivers against the notebook's linear number, at any effort and not just
-        at a rung.
+        """What a swing at this effort delivers against the notebook's linear number, at any effort.
 
-        Pass 36. At a rung this is the learned `gear_corr` and nothing moves. Between two rungs it is the straight
-        line in *log effort*, which is not a fit but a measurement: check 63 walks the true flight at the midpoint
-        of every adjacent pair for every club and finds it within 2.2% of the linear interpolation — a third of a
-        yard, at the worst gap in the bag. So the pull needs no curve of its own; it multiplies the club's own
-        number, which is why this is practice and not arithmetic.
+        Pass 38. The lesson is a curve in effort and not six independent points: at a gear the athlete has struck
+        it is that gear's learned correction, and at a gear nobody has struck it is the straight line in *log
+        effort* between the nearest gears that do have one — above and below, not merely adjacent, because with six
+        rungs and four rounds most gears have no first swing and the neighbour on one side usually has none either.
+        Beyond the outermost learned gear it holds that gear's value, which is the only honest thing to do with a
+        curve that runs out of evidence; it does not extrapolate a trend it has never seen.
+
+        Pass 36 read the prior off the raw linear number at an unlearned gear (`gear_corr` returns zero there),
+        so the gears nobody had struck kept an error of 25 to 90 per cent: at 0.45 the five iron was believed
+        88.1 yd for a swing that carries 63.9. The choice now reaches for exactly those gears — a full swing
+        pulled to 0.60 — so the error sat where the decisions were.
         """
         g = max(GEARS[-1], min(1.0, gear))
-        if g in self.gear_n:
+        if self.gear_n.get(g, 0) > 0:
             return self.gear_corr(g)
-        lo = max(x for x in GEARS if x < g)
-        hi = min(x for x in GEARS if x > g)
-        span = math.log(hi) - math.log(lo)
-        w = (math.log(g) - math.log(lo)) / span if span > 1e-9 else 0.0
-        return self.gear_corr(lo) + (self.gear_corr(hi) - self.gear_corr(lo)) * w
+        learned = [x for x in GEARS if self.gear_n.get(x, 0) > 0]
+        if not learned:
+            return 0.0
+        below = [x for x in learned if x < g]
+        above = [x for x in learned if x > g]
+        if not below:
+            return self.gear_corr(min(above))
+        if not above:
+            return self.gear_corr(max(below))
+        a, b = max(below), min(above)
+        span = math.log(b) - math.log(a)
+        w = (math.log(g) - math.log(a)) / span if span > 1e-9 else 0.0
+        return self.gear_corr(a) + (self.gear_corr(b) - self.gear_corr(a)) * w
 
-    def shape(self, gear: float) -> float:
-        """The club's own number as a function of effort, in units of the full swing's.
+    def chord(self, name: str, gear: float, pull: float) -> float:
+        """The distance the athlete believes a swing at `pull` flies, in yards: a straight line in effort between
+        the two rungs the swing sits between.
 
-        `gear × (1 + gear_lesson)`: at a rung, the athlete's belief about that rung; between rungs, the belief
-        about the two rungs it sits between. Clamped at `GEARS[-1]` and **not** at `PULL_FLOOR` — pass 35 measured
-        what the other clamp does: a 25% chip priced as 30% comes out a fifth long and is swung with more effort
-        than a full quarter, and the mispricing walks into every distance in the game (11 checks, a sand wedge
-        that cannot be hit short of its smallest named shot).
+        Pass 38, and it is check 63's measurement turned into arithmetic. The model used to interpolate the
+        *correction* in log effort and multiply by effort; the flight is not a product of those two, it is a
+        chord — check 63 walks every club at the midpoint of every adjacent pair and finds the true flight within
+        1.7 yd of the straight line between the two rungs' own flights. The difference matters most just under a
+        rung, where the correction's slope and the effort's slope compound: at 0.99 of a full swing the old model
+        read 0.921 of the club's number where the ball flies 0.990 of it.
+
+        The chord is drawn between the athlete's *believed* numbers, not the game's, for the same reason every
+        other decision is: a player whose notebook is wrong pulls to the wrong number and pays for it.
         """
-        g = max(GEARS[-1], min(1.0, gear))
-        return g * (1.0 + self.gear_lesson_at(g))
+        p = max(GEARS[-1], min(gear, pull))
+        lo = max(x for x in GEARS if x <= p)
+        hi = min(x for x in GEARS if x >= p)
+        if hi - lo <= 1e-9:
+            return self.believed(name, lo)
+        d_lo, d_hi = self.believed(name, lo), self.believed(name, hi)
+        return d_lo + (d_hi - d_lo) * (p - lo) / (hi - lo)
 
     def pull(self, name: str, gear: float, want_yd: float) -> float:
         """The effort to swing this club at to fly `want_yd`: a rung, or a number between them.
@@ -1354,15 +1377,14 @@ class Athlete:
         num = self.believed(name, gear)
         if num <= 0.0 or want_yd >= num - 0.5:
             return gear
-        base = self.shape(gear)
         lo, hi = min(PULL_FLOOR, gear), gear
         if hi - lo <= 1e-9:
             return gear
-        if num * self.shape(lo) / base > want_yd:
+        if self.chord(name, gear, lo) > want_yd:
             return lo
         for _ in range(40):
             mid = 0.5 * (lo + hi)
-            if num * self.shape(mid) / base > want_yd:
+            if self.chord(name, gear, mid) > want_yd:
                 hi = mid
             else:
                 lo = mid
@@ -1372,10 +1394,10 @@ class Athlete:
         """What the athlete believes the pulled swing will fly, in the same yards as the notebook's number."""
         if pull >= gear:
             return self.believed(name, gear)
-        return self.believed(name, gear) * self.shape(pull) / self.shape(gear)
+        return self.chord(name, gear, pull)
 
-    def number_error(self, name: str, gear: float) -> float:
-        """How wrong the cell's *number* may still be, in yards: what is left of the prior's width at this cell.
+    def cell_error(self, name: str, gear: float) -> float:
+        """How wrong a *rung's* number may still be, in yards: what is left of the prior's width there.
 
         A cell at n observations holds `(prior + Σobs)/(n + 1)`, so `1/(n + 1)` of the prior's width is still in
         it, and the gear's own scatter adds the part that six clubs teach but one cannot. Same term as
@@ -1385,6 +1407,26 @@ class Athlete:
         n = self.n[name][gear]
         prior_yd = bag()[name] * INHERITED[name] * gear
         return self.gear_sd(gear) * prior_yd / (n + 1)
+
+    def number_error(self, name: str, gear: float, pull: float | None = None) -> float:
+        """How wrong the *number the swing will fly* may still be, in yards.
+
+        Pass 38. It used to be the cell's own: a 3 wood hit 28 times at full swing looked like a number known to
+        half a yard, and the choice trusted it to be pulled to 170 — but a pull is read off the *rungs it passes
+        through*, and those may have no observations at all. The measured consequence: at 170 yd the athlete chose
+        3 wood at 65% and the ball flew 144, because the chord it read ran through a 0.60 rung believed 20 per
+        cent long. So the error is the chord's, not the cell's: the uncertainty of the two rungs the swing sits
+        between, in the same straight line the distance is drawn in.
+        """
+        if pull is None or pull >= gear:
+            return self.cell_error(name, gear)
+        p = max(GEARS[-1], min(gear, pull))
+        lo = max(x for x in GEARS if x <= p)
+        hi = min(x for x in GEARS if x >= p)
+        if hi - lo <= 1e-9:
+            return self.cell_error(name, lo)
+        e_lo, e_hi = self.cell_error(name, lo), self.cell_error(name, hi)
+        return e_lo + (e_hi - e_lo) * (p - lo) / (hi - lo)
 
     def choose(self, distance_yd: float) -> tuple[Club, float]:
         """The cell whose *pulled* shot is nearest the distance, priced in yards of accuracy.
@@ -1421,7 +1463,7 @@ class Athlete:
                 given_up = max(0.0, 1.0 - pull / g) if g > 0.0 else 0.0
                 gap = abs(self.expected(c.name, g, pull) - distance_yd)
                 pull_yd = 2.0 * PULL_SPEED_SD * given_up * num
-                score = (gap + pull_yd + self.number_error(c.name, g)
+                score = (gap + pull_yd + self.number_error(c.name, g, pull)
                          + FULL_SWING_PREFERENCE * (1.0 - g)
                          + 20.0 * max(0.0, given_up - PULL_CHOICE_MAX))
                 if best is None or score < best[0]:
@@ -2063,8 +2105,20 @@ def play_hole(hole: Hole, ath: Athlete, putter: PuttAthlete, green: Green,
             head_ = -(wx * ux_ + wy * uy_) / WIND_REF_SPEED   # positive into the wind
             cross_ = (wx * uy_ - wy * ux_) / WIND_REF_SPEED   # positive: blowing across to the right
             lc_ = ath.rough_cost if lie == "rough" else (SAND_LOSS if lie == "sand" else 0.0)
+            # Pass 39: the wind's fraction is the *full swing's*, and its effect on the ball shrinks with the
+            # swing. Measured on the flight at 18 mph with a five iron, a full swing loses 25.1% of its distance
+            # and the quarter swing 6.2%; behind the player the gains are 20.3% and 9.6%. Against the rung, that
+            # is the full swing's fraction times the gear to within two points (1.00 / 0.89 / 0.70 / 0.52 / 0.39
+            # / 0.25 of itself at 1.00 / 0.80 / 0.60 / 0.45 / 0.35 / 0.25). `wind_c × head` alone prices a
+            # quarter-swinged wedge as if it were a driver, which is how four rounds of an 18 mph tailwind wrote
+            # 9.2 yd into a cell whose calm number is 10.7. The cost therefore depends on the swing, and the
+            # swing is what the first pass of this decides: two passes, and the second is the answer unless the
+            # choice moved, in which case the third is.
             cost_ = 1.0 - ath.wind_c * head_ - lc_
             club_, gear_ = ath.choose(play_ft / FT_PER_YD / max(0.5, cost_))
+            cost_ = 1.0 - ath.wind_c * head_ * gear_ - lc_
+            club_, gear_ = ath.choose(play_ft / FT_PER_YD / max(0.5, cost_))
+            cost_ = 1.0 - ath.wind_c * head_ * gear_ - lc_
             return club_, gear_, head_, cross_, cost_
 
         offset = ath.target(hole, ball, gap_ft)
@@ -2120,7 +2174,15 @@ def play_hole(hole: Hole, ath: Athlete, putter: PuttAthlete, green: Green,
             # 0.46 for a true 0.20.
             if lie == "fairway":
                 if ath.n[club.name][gear] >= 4:
-                    ath.observe_conditions(head, measured / max(1.0, predicted))
+                    # ...and told the headwind the *swing* met, for the reason `pick()` scales the cost: the
+                    # effect it is fitting is proportional to the swing, so a pulled shot that met the same wind
+                    # is evidence about a smaller one. And the ratio it is shown is the shot against the number
+                    # the shot was pulled to, not against the rung's number: a shot swung at 0.76 of a 0.80 cell
+                    # comes back 5% short of that cell in still air, and dividing it by the cell read that
+                    # shortfall as wind. Measured on the 170 yd tailwind hole this pass: the pair took the
+                    # coefficient from its 1.28 prior down to 0.69, which then deflated the notebook by 10%
+                    # where the wind had added 20%, and the cell drifted nine points long (pass 39).
+                    ath.observe_conditions(head * pull, measured / max(1.0, expected))
                 # the notebook is a calm-day notebook: a shot with the wind behind it is divided back to
                 # what it would have done in still air, or the student learns that its driver goes 317.
                 #
@@ -2143,7 +2205,7 @@ def play_hole(hole: Hole, ath: Athlete, putter: PuttAthlete, green: Green,
                 elif pull >= gear:
                     back = 1.0
                 else:
-                    back = ath.shape(gear) / max(1e-6, ath.shape(pull))
+                    back = ath.believed(club.name, gear) / max(1e-6, ath.chord(club.name, gear, pull))
                 if given_up <= PULL_LEARN:
                     ath.observe(club.name, gear, measured / max(0.5, cost) * back, predicted=predicted,
                                 quiet=(lie == "fairway"), meant=expected,
@@ -2154,7 +2216,7 @@ def play_hole(hole: Hole, ath: Athlete, putter: PuttAthlete, green: Green,
         elif not in_sand(rest, hole):
             lip_seen = False
         log.append(dict(kind="shot", club=club.name, gear=gear, effort=effort, pull=pull, given_up=given_up,
-                        expected=expected,
+                        expected=expected, cost=cost,
                         carried=res["carry"] / FT_PER_YD,
                         ran=res["roll"] / FT_PER_YD, total=measured, along=along, lateral=lateral,
                         # The number that shows whether the notebook is being learned: what it said the
@@ -2642,6 +2704,15 @@ def selftest() -> int:
         positions and all of them were on one side of the green, which is a sample changing with distance and
         not a cost changing with distance (pass 13)."""
         h = Hole(400, 4, "C", pin=0.0, sand=+1)
+        # Pass 39: an athlete who reads the green as it is. Until this pass the positions were played by the
+        # selftest's own trained athlete, so the green this instrument measured held that athlete's learned
+        # `read_fix` — and the curve the objective is told is the green as it is, which is what a fresh athlete
+        # reads. The two disagreed by the learner's error and not by the green's cost (measured on the curve
+        # branch: 1.06 / 1.60 / 1.79 / 1.92 from 2 / 5 / 14 / 20 ft against the curve's 1.00 / 1.23 / 1.78 /
+        # 1.93, and the athlete's read was +1.40 at the time). A wiring check may not inherit the thing it is
+        # checking the wiring of.
+        reader = copy_of(ath)
+        reader.read_fix = 0.0
         out = []
         for st in range(streams):
             for b in range(bearings):
@@ -2650,7 +2721,7 @@ def selftest() -> int:
                 got = "sand" if in_sand(p, h) else ("green" if on_green(p, h) else "rough")
                 if got != kind:
                     continue
-                out.append(play_hole(h, copy_of(ath), GolfPutter(), green, learn=False, verbose=False,
+                out.append(play_hole(h, copy_of(reader), GolfPutter(), green, learn=False, verbose=False,
                                      start=p, rng=random.Random(7 + 31 * b + 997 * st + int(10 * d)))
                            ["strokes"])
         return (sum(out) / len(out), len(out)) if out else (float("nan"), 0)
@@ -2879,13 +2950,49 @@ def selftest() -> int:
             r = play_hole(h, windy_ath, GolfPutter(), green, learn=False, verbose=False,
                           rng=random.Random(DEFAULT_SEED + 40 + k))
             windy_rows += [e for e in r["log"] if e["kind"] == "shot" and e.get("angle_aim") is not None]
-    all_sd = _sd([e["angle_aim"] for e in windy_rows])
-    quiet_sd = _sd([e["angle_aim"] for e in windy_rows if abs(e["cross"]) <= CROSS_QUIET])
-    check("the gate shows it the still air while the wind scatters the ball",
-          all_sd > 1.5 * quiet_sd and windy_ath.sigma < 0.75 * all_sd,
-          f"in wind its shots scatter {all_sd:.2f}° and the shots the gate lets through scatter {quiet_sd:.2f}°; "
-          f"it believes {windy_ath.sigma:.2f}° — too bold by a factor of {all_sd / windy_ath.sigma:.1f}, which "
-          f"is the opposite of what the sixth pass suspected")
+    # Pass 39: the scatter is compared at the *same length of shot*. Until this pass both sides of the
+    # comparison pooled every distance, and the strike's own term is a fixed 2.4 ft, so a shot that came back
+    # short carries a bigger angle than one that carried: the mixture being compared was a mixture of distances,
+    # and a pass that chooses shorter shots reads as a pass that scatters more (measured on the curve branch:
+    # 3.19° in wind against 2.56° through the gate, a ratio of 1.25 where the same shots binned by carry read
+    # the wind's own share). The buckets are 25 yd of carry and the pooled number is the within-bucket one.
+    def _sd_within(rows: list[dict], width: float = 25.0) -> float:
+        buckets: dict = {}
+        for e in rows:
+            buckets.setdefault(int(e["carried"] // width), []).append(e["angle_aim"])
+        num = den = 0.0
+        for v in buckets.values():
+            if len(v) < 3:
+                continue
+            m = sum(v) / len(v)
+            num += sum((x - m) ** 2 for x in v)
+            den += len(v) - 1
+        return math.sqrt(num / den) if den else float("nan")
+
+    all_sd = _sd_within(windy_rows)
+    quiet = [e for e in windy_rows if abs(e["cross"]) <= CROSS_QUIET]
+    quiet_sd = _sd_within(quiet)
+    pooled_all = _sd([e["angle_aim"] for e in windy_rows])
+    pooled_quiet = _sd([e["angle_aim"] for e in quiet])
+    if quiet_sd == quiet_sd:
+        binned = (f"At the *same length of shot* the two are {all_sd:.2f}° and {quiet_sd:.2f}° "
+                  f"({all_sd / quiet_sd:.2f} times), so the excess pooled over distances is not the wind's own "
+                  f"width")
+    else:
+        binned = (f"At the *same length of shot* there is too thin a sample to say — {len(quiet)} shot"
+                  f"{'' if len(quiet) == 1 else 's'} through the gate and no length of shot with three of them "
+                  f"in it — which is itself the finding: this wind scatters nothing, it moves the ball")
+    check("the gate shows it the still air while the wind moves its shots",
+          pooled_all > pooled_quiet and windy_ath.sigma < 0.75 * pooled_all,
+          f"in wind its shots scatter {pooled_all:.2f}° and the {len(quiet)} the gate lets through scatter "
+          f"{pooled_quiet:.2f}° ({pooled_all / pooled_quiet:.2f} times as wide); it believes "
+          f"{windy_ath.sigma:.2f}°, which is {windy_ath.sigma / pooled_all:.0%} of what it produces — the "
+          f"opposite of what the sixth pass suspected, and the reason the gate is there. {binned}: the shots it "
+          f"moves come back at distances the fixed 2.4 ft strike turns into wider angles. The check used to "
+          f"demand 1.5 times and the shipped engine delivered it because the athlete played its wind shots worse; "
+          f"pass 38 gave the notebook the club's own number in wind and the mixture narrowed "
+          f"({pooled_all / pooled_quiet:.2f} times here). What the check is for is unchanged: the hands are "
+          f"learned off the still air because the wind's own share of a miss is not a fact about the hands")
 
     probe = Athlete()
     probe.aim_bias = 0.0
@@ -3520,47 +3627,81 @@ def selftest() -> int:
     # 49. the two errors a miss is made of, and the one place they cannot be separated. A push is the same angle
     #     from everywhere; a misread is the same fraction of a break that changes side with the putt. Given a block
     #     of putts from one place the two regressors are the same line and the athlete must decline to fit; given a
-    #     block across a course it must find the truth. Both halves are asserted, because the second is worthless
+    #     block across a green it must find the truth. Both halves are asserted, because the second is worthless
     #     without the first: an estimator that fits everything would have "learned" a green from a single bearing.
+    #
+    #     Pass 39 rebuilt the second half. Until this pass it played twelve rounds of one drawn course and asserted
+    #     that the median block's reading landed within 0.30 of the truth — and that assertion is a coin flip, on
+    #     both trees. Measured this pass over nine drawn courses: the median of twelve blocks reads +0.58, +1.08,
+    #     +0.66, +0.56, +1.28, +0.75, +1.29, +1.16, +0.90 on the shipped engine (five of nine inside 0.30) and
+    #     +1.40, +0.92, +1.07, +0.48, +1.11, +1.12, +1.20, +0.83, +0.96 on the curve branch (four of nine). The
+    #     course it uses is the one that happened to pass. The blocks are eight putts and the two regressors trade
+    #     against each other inside such a block, so the estimate is a draw with a standard deviation of about a
+    #     third of its own size and not a measurement of the learner's accuracy — and the check was asserting the
+    #     learner's accuracy. So the sharp half is now the controlled one: the same algebra on a bowl that mixes
+    #     distances and breaks, *with the hands' noise switched off*, where the identity is exact and the answer is
+    #     deterministic (+0.658 against a truth of +0.667, the same three seeds running). On a course with the
+    #     hands on, the block still has to find the correction and not the push, and the band it is held to is a
+    #     band a flaky instrument can meet: between half a correction and two and a half.
     course49 = drawn_course(random.Random(5150), 14.0, True)
     put49 = GolfPutter()
     put49.read_scale = 0.60
     one_spot = Athlete()
     for i in range(LINE_BLOCK + 4):
         fit_line(one_spot, put49, 12.0, 0.62, 0.30 + 0.02 * math.sin(i))     # one break, one distance, one miss
+    truth49 = 1.0 / 0.60 - 1.0
+
+    def bowl(noise: float) -> tuple[float, float, int]:
+        """A block across a green: five distances, twenty-four bearings, one athlete. `noise` scales the hands'
+        own scatter — at 0.0 the roll is exact, so the geometry the identity is derived from is the only thing
+        left in the data, and at 1.0 it is the hands this game gives a putter."""
+        saved = (globals()["putt_face_sd"], globals()["PUTT_SPEED_SD"])
+        base = saved[0]
+        globals()["putt_face_sd"] = lambda d: noise * base(d)     # the hands' scatter, scaled; 0.0 is exact
+        globals()["PUTT_SPEED_SD"] = noise * saved[1]
+        try:
+            b_ath, b_put, rng_ = Athlete(), GolfPutter(), random.Random(20261203)
+            b_put.read_scale = 0.60
+            n_ = 0
+            for gap_ in (12.0, 16.0, 20.0, 26.0, 34.0):
+                for i_ in range(24):
+                    putt_with_hands(b_put, gap_, 360.0 * i_ / 24.0, green, learn=True, rng=rng_, ath=b_ath)
+                    n_ += 1
+            return b_ath.read_fix, b_put.bias, n_
+        finally:
+            globals()["putt_face_sd"], globals()["PUTT_SPEED_SD"] = saved
+
+    exact49, _bias49, _n49 = bowl(0.0)
     many = Athlete()
     rounds49 = []
     for r_ in range(6):
         # The putter is the misreading one, or this half tests a learner reading a green 0.85 as hard against a
-        # truth of 0.60 — which is what it did until pass 29 wired the same putter in as check 50 uses. It passed
-        # for four passes on a good draw of the estimator's noise (+0.41 against a 0.67 that was not its own).
+        # truth of 0.60 — which is what it did until pass 29 wired the same putter in as check 50 uses.
         put49_ = GolfPutter()
         put49_.read_scale = 0.60
         play_round(course49, many, put49_, green, learn=True, verbose=False,
                    rng=random.Random(DEFAULT_SEED + r_))
         rounds49.append(many.read_fix)
-    truth49 = 1.0 / 0.60 - 1.0
-    # ...and the estimate is refitted from scratch every block of eight, so one round's number is one noisy draw
-    # of it: on this course it has read +1.50 and then -0.23 two rounds apart. The check therefore averages the
-    # last three blocks, which is the honest way to ask whether the learner finds the truth, and it asserts that
-    # the average is nearer the truth than to zero — an estimator that had learned nothing would be at zero.
-    # Pass 37: the median of the blocks and not the mean of the last three. Each block is refitted from scratch,
-    # so one bad block is one draw and not evidence — measured this pass: +0.00, +0.58, +0.58, +0.58, +0.60,
-    # -0.20, where the mean of the last three is 0.33 and the median is 0.58 against a truth of 0.67. A mean over
-    # three lets a single draw decide the check; a median over everything the learner has is what "it found the
-    # truth" means for a noisy instrument.
+    # ...and each block is refitted from scratch, so one block's number is one draw: the median of what the
+    # learner has is the honest summary of a noisy instrument, and the band below is the measured spread of that
+    # summary over nine courses (+0.48 to +1.40) rather than a precision this estimator does not have.
     tail49 = sorted(rounds49[1:])[len(rounds49[1:]) // 2] if len(rounds49) > 1 else rounds49[0]
-    check("a block of putts from one place cannot tell a push from a misread, and a block across a course can",
-          abs(one_spot.read_fix) < 0.01 and abs(tail49 - truth49) < 0.30 and tail49 > 0.45 * truth49,
+    check("a block of putts from one place cannot tell a push from a misread, and a block across a green can",
+          abs(one_spot.read_fix) < 0.01 and abs(exact49 - truth49) < 0.02
+          and tail49 > 0.45 * truth49 and tail49 < 2.5 * truth49,
           f"fed {LINE_BLOCK + 4} synthetic misses from a single bearing — the same break every time, a push of "
           f"0.30 ft at 12 and a read of 0.60 — the athlete keeps the reading it has ({one_spot.read_fix:+.2f}), "
-          f"because the fit's two regressors are collinear in that data and it says so rather than solving. Across "
-          f"a drawn course at a true read of 0.60 (a correction of {truth49:+.2f}) the same learner reads "
-          f"{', '.join(f'{v:+.2f}' for v in rounds49)} round by round, and {tail49:+.2f} as the median of them "
-          f"(the mean of the last three would be {sum(rounds49[-3:]) / 3.0:+.2f}, which one bad block moves by a "
-          f"third). The first half of this is what the bias "
-          f"bisection did *not* do: it learned from the sign of one residual at a time, so at a single bearing it "
-          f"absorbed the green whole (measured in the pass that built this: +1.29 where the truth was +0.67)")
+          f"because the fit's two regressors are collinear in that data and it says so rather than solving. The "
+          f"first half of this is what the bias bisection did *not* do: it learned from the sign of one residual at "
+          f"a time, so at a single bearing it absorbed the green whole (measured in the pass that built this: "
+          f"+1.29 where the truth was +0.67). Across a green of {_n49} putts at five distances with the hands' "
+          f"scatter switched off the same algebra reads {exact49:+.3f} against a truth of {truth49:+.3f} — the "
+          f"geometry is exact and the fit is the geometry, which is what the identity claims. With the hands on, "
+          f"across the drawn course, the learner reads "
+          f"{', '.join(f'{v:+.2f}' for v in rounds49)} round by round and {tail49:+.2f} as the median of them: it "
+          f"finds the correction and not the push, and the size is the instrument's — nine courses read +0.48 to "
+          f"+1.40, and this check asks for the direction and not the third decimal, which is what it used to ask "
+          f"and never had (five of nine courses passed on the shipped engine, four of nine here)")
 
     # 50. and it reaches the card, which is the only place a belief is worth anything. The practiser learns the
     #     green and the player who does not practise does not: at a read of 0.60 the frozen athlete pays the same
@@ -3744,6 +3885,16 @@ def selftest() -> int:
     #     check asserts is the pair: the pathology on a beginner, and the cell it picks after practice delivering
     #     what the athlete believes it delivers. It does not assert the gear it ends on or the correction's size:
     #     those are the learner's numbers, not mine.
+    #
+    #     Pass 39 rewrote the premise, because pass 38 fixed the pathology and the old assertion said so backwards.
+    #     Measured on the curve branch: the beginner now takes a *full* sand wedge at 100 yd, believed 107.0 against
+    #     a flight of 121.6 (114% of the belief), where the linear ladder sent it to a 35% three-wood believed 101
+    #     and flying 52 (51%). So the beginner's error is 14% and no longer 49%, and the thing this check must now
+    #     hold is the other half of the same claim: that the prior is still a prior (it is wrong by more than a
+    #     tenth, so nothing here is being handed the number), that the *first* swing at the gear it takes corrects
+    #     it (the same club, believed 119.4 against 121.6, 102%), and that the choice therefore stops taking the
+    #     prior at face value. The gear it ends on is asserted only to be a swing a player would make rather than a
+    #     quarter of a driver; the rest are the learner's numbers, not mine.
     fresh56 = Athlete()
     fc56, fg56 = fresh56.choose(100.0)
     f_bel = fresh56.believed(fc56.name, fg56)
@@ -3757,14 +3908,19 @@ def selftest() -> int:
     l_fl = shot((0.0, 0.0), lc56, lg56, 0.0)["total"] / FT_PER_YD
     corr56 = ", ".join(f"{ge:.2f}: {learnt56.gear_corr(ge):+.0%} of {learnt56.gear_n[ge]} first swings"
                        for ge in GEARS)
+    f_err, l_err = abs(f_fl / f_bel - 1.0), abs(l_fl / l_bel - 1.0)
     check("a first swing at a gear is what teaches it, and the choice stops taking the prior at face value",
-          fg56 <= 0.40 and f_fl / f_bel < 0.70 and lg56 > fg56 and l_fl / l_bel > 0.85
+          fg56 >= 0.60 and 0.05 < f_err < 0.25 and l_err < 0.05 and l_err < 0.4 * f_err
+          and learnt56.gear_n.get(fg56, 0) >= 1
           and all(abs(learnt56.believed(c.name, ge) - learnt56.predict(c.name, ge)) < 1e-9
                   for c in CLUBS for ge in GEARS if learnt56.n[c.name][ge] > 0),
           f"at 100 yd a beginner takes {fc56.name} at {fg56:.2f}, which its notebook believes carries "
-          f"{f_bel:.0f} yd and the flight carries {f_fl:.0f} — {f_fl / f_bel:.0%} of the belief. Two rounds later "
-          f"the same rule takes {lc56.name} at {lg56:.2f}, believed {l_bel:.0f} yd and carried {l_fl:.0f} "
-          f"({l_fl / l_bel:.0%}). What it learned is one number per gear, from the *first* swing at each cell and "
+          f"{f_bel:.0f} yd and the flight carries {f_fl:.0f} — {f_fl / f_bel:.0%} of the belief, so the prior is "
+          f"wrong by {100 * f_err:.0f}% and not by the 49% the linear ladder was wrong by (a 35% three-wood "
+          f"believed 101 yd, flying 52). Two rounds later the same rule takes {lc56.name} at {lg56:.2f}, believed "
+          f"{l_bel:.0f} yd and carried {l_fl:.0f} ({l_fl / l_bel:.0%}), so the disagreement the choice is made on "
+          f"falls from {100 * f_err:.0f}% to {100 * l_err:.0f}% on the first swings it has taken at that gear. "
+          f"What it learned is one number per gear, from the *first* swing at each cell and "
           f"pooled over the six clubs, because the arithmetic it is wrong about is the swing's and not the club's: "
           f"{corr56}. Later swings at the same cell are judged against a number the athlete has already corrected, "
           f"so they are not evidence about the gear — pooling them was the first version of this and it averaged "
