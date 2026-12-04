@@ -5317,12 +5317,13 @@ the game is a simulation and this page is a report on it, not a product.</p>
 <h2>The doors, in the order I would open them</h2>
 <div class="doors">
   <a class="door" href="hole-7.html"><b>One hole, filmed</b><span>A par 3 played by a practised athlete: the ball,
-  the arc, the bounce, and the putt that goes in. 19 seconds. The camera is solved from each shot rather than fixed
-  by hand.</span></a>
+  the arc, the bounce, and the putt that goes in. __LEN_HOLE7__. The camera is solved from each shot rather than
+  fixed by hand.</span></a>
   <a class="door" href="round.html"><b>A whole round, filmed</b><span>The same athlete's nine holes in order, each
-  one opening with three seconds of standing still. Both putts and shots, every hole played out to the cup.</span></a>
-  <a class="door" href="season.html"><b>A season of six</b><span>Six strategies, eight rounds, four practice
-  sessions. What practice was worth, what each one believes about its own hands, and a band on every line.</span></a>
+  one opening with three seconds of standing still. Both putts and shots, every hole played out to the cup.
+  __LEN_ROUND__.</span></a>
+  <a class="door" href="season.html"><b>A season of six</b><span>Six strategies, __SEASONLINE__. What practice was
+  worth, what each one believes about its own hands, and a band on every line.</span></a>
   <a class="door" href="worst-hole.html"><b>The hole that went worst</b><span>Off the card, not chosen by me: the
   one hole of the round that cost the athlete a stroke against par.</span></a>
   <a class="door" href="best-hole.html"><b>The hole that went best</b><span>...and the other end of the same card,
@@ -5427,7 +5428,32 @@ def start_page(args) -> int:
                   if ln.startswith("PASS ") and "—" in ln]
         if stamps:
             runs = f"{min(stamps)} to {max(stamps)}" if min(stamps) != max(stamps) else min(stamps)
+    # Pass 41: the lengths of the films and the shape of the season were the last typed numbers on this page, and
+    # both were wrong — the door said "19 seconds" under a film that now runs 17, and "eight rounds, four practice
+    # sessions" over a card that carries four. They are read off the films and the card now, so a re-render or a
+    # re-season corrects the door instead of leaving a sentence behind. The length is the player's own clock: three
+    # seconds of standing still before a shot and a breath and a half between them (`replay3d.html`), plus the roll.
+    def film_len(name: str) -> str:
+        f = out_dir / f"{name}.json"
+        if not f.exists():
+            return "a few seconds"
+        scene = json.loads(f.read_text())
+        t = 0.0
+        for sh in scene.get("shots") or []:
+            dur = sh.get("stop_at")
+            if dur is None:
+                path = sh.get("path") or []
+                dur = path[-1][0] if path else 1.0
+            t += (3.2 if sh.get("kind") == "shot" else 0.0) + dur + 1.6
+        return f"{t:.0f} seconds" if t < 90 else f"{t / 60:.1f} minutes"
+
+    def _plural(n: int, one: str) -> str:
+        return f"{n} {one}" if n == 1 else f"{n} {one}s"
+
     page = (_START_PAGE.replace("__RUNS__", runs)
+            .replace("__LEN_HOLE7__", film_len("hole-7"))
+            .replace("__LEN_ROUND__", film_len("round"))
+            .replace("__SEASONLINE__", f"{_plural(d['rounds'], 'round')}, {_plural(d['bags'], 'practice session')}")
             .replace("__CARD__", card).replace("__COND__", cond).replace("__VERDICT__", verdict)
             .replace("__BAGS__", str(d["bags"])))
     out = out_dir / "start.html"
