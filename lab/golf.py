@@ -4957,6 +4957,66 @@ def write_progress(path: Path, field, raw, done: int, rounds: int, bags: int, pa
     tmp.replace(path)          # a commit loop reads this file; it never sees half of it
 
 
+# ---- what a film says about itself -------------------------------------------------------------------
+# A film is a JSON scene plus the player that draws it, and the scene already carries a truthful `title` and `note`
+# written where the scene is written. What it does not carry is its own running time, which is the player's clock:
+# `replay3d.html` stands still for FILM_PRE before a shot, plays the roll, and waits FILM_GAP after it. Pass 41 found
+# two typed numbers on the engine's own door ("nineteen seconds" under a film of seventeen) and read them off the
+# scenes; pass 42 found the same class in `ait.html`'s Play tab, where three of the six sentences were wrong — the
+# seventh hole had four strokes where the film has three, the best hole was called an eagle on a par 5 where the film
+# says a three on a par 4, and the worst hole "cost a stroke" where it cost two. So the films write a manifest and
+# every door reads it. A sentence typed about a file a program writes is stale the first time the program changes.
+FILM_PRE = 3.2           # seconds of standing still before a shot, from `replay3d.html`
+FILM_GAP = 1.6           # seconds between shots, from the same place
+FILMS = ("hole-7", "round", "best-hole", "worst-hole", "the-face")
+
+
+def film_seconds(scene: dict) -> float:
+    """How long the player will take over this scene — the same arithmetic `--start` uses for its door."""
+    t = 0.0
+    for sh in scene.get("shots") or []:
+        dur = sh.get("stop_at")
+        if dur is None:
+            path = sh.get("path") or []
+            dur = path[-1][0] if path else 1.0
+        t += (FILM_PRE if sh.get("kind") == "shot" else 0.0) + dur + FILM_GAP
+    return t
+
+
+def film_len_text(seconds: float) -> str:
+    """A running time as the door says it: seconds under a minute and a half, else minutes to one decimal.
+
+    The Play tab in `ait.html` uses the same rule in its own language, so the two doors cannot round the same film
+    differently — a film that takes "17 seconds" on one page and "18 seconds" on the other is the same defect as a
+    typed number, only harder to notice.
+    """
+    return f"{seconds:.0f} seconds" if seconds < 90 else f"{seconds / 60:.1f} minutes"
+
+
+def write_films(out_dir: Path) -> Path:
+    """Write `renders/films.json`: each film's own title, note, shot count and running time.
+
+    Read off the scene files rather than passed in, so it cannot disagree with them, and written after every render
+    so a re-render corrects every door at once. `ait.html`'s Play tab fetches this file and prints what it says; the
+    engine's own `start.html` uses `film_seconds()` on the same scenes. Two renderings of one film, one source.
+    """
+    films = []
+    for stem in FILMS:
+        f = out_dir / f"{stem}.json"
+        if not f.exists():
+            continue
+        scene = json.loads(f.read_text())
+        shots = scene.get("shots") or []
+        films.append(dict(file=f"{stem}.html", title=scene.get("title", stem), note=scene.get("note", ""),
+                          shots=len(shots),
+                          putts=sum(1 for s in shots if s.get("kind") == "putt" or s.get("club") == "putter"),
+                          seconds=round(film_seconds(scene), 1)))
+    out = out_dir / "films.json"
+    out.write_text(json.dumps(dict(schema="golf-films/1", films=films), indent=1) + "\n")
+    print(f"  wrote {out} ({len(films)} films)")
+    return out
+
+
 def render_dir() -> Path:
     """Where this game's record goes: `games/golf/renders/` under the project this file lives in.
 
@@ -5437,15 +5497,7 @@ def start_page(args) -> int:
         f = out_dir / f"{name}.json"
         if not f.exists():
             return "a few seconds"
-        scene = json.loads(f.read_text())
-        t = 0.0
-        for sh in scene.get("shots") or []:
-            dur = sh.get("stop_at")
-            if dur is None:
-                path = sh.get("path") or []
-                dur = path[-1][0] if path else 1.0
-            t += (3.2 if sh.get("kind") == "shot" else 0.0) + dur + 1.6
-        return f"{t:.0f} seconds" if t < 90 else f"{t / 60:.1f} minutes"
+        return film_len_text(film_seconds(json.loads(f.read_text())))
 
     def _plural(n: int, one: str) -> str:
         return f"{n} {one}" if n == 1 else f"{n} {one}s"
@@ -5459,6 +5511,7 @@ def start_page(args) -> int:
     out = out_dir / "start.html"
     out.write_text(page)
     print(f"  wrote {out}")
+    write_films(out_dir)      # the door and the Play tab both describe these films; one of them must not guess
     return 0
 
 
@@ -5570,6 +5623,7 @@ def render(args) -> int:
     out.write_text(page)
     print(f"{name}: {len(scene['shots'])} shots, "
           f"{sum(len(s['path'] or ()) for s in scene['shots'])} path points\n  {out}")
+    write_films(out_dir)
     return 0
 
 
